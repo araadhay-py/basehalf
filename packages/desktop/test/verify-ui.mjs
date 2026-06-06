@@ -59,6 +59,9 @@ writeFileSync(
   join(WORKSPACE_DIR, 'sample.ts'),
   'export const answer = 42;\r\nconsole.log(answer);\r\n',
 );
+// A subfolder (+ a file in it) so the canvas shows a FOLDER badge to navigate into.
+mkdirSync(join(WORKSPACE_DIR, 'chapter'), { recursive: true });
+writeFileSync(join(WORKSPACE_DIR, 'chapter', 'sec.md'), '# Section\n\nInside a folder.\n');
 writeFileSync(join(WORKSPACE2_DIR, 'other.md'), '# Other workspace\n\nDistinct file.\n');
 
 // ── Assertion + step harness ─────────────────────────────────────────────────
@@ -283,6 +286,24 @@ await step('[5d-chip] Agent Context chip + clear', async () => {
   assert((await bhRun('focus.get', {})).active.length === 0, 'focus-clear empties the context');
 });
 
+await step('[5-folder] Folder badge → sub-canvas (folder = the grouping) → exit', async () => {
+  assert((await card('chapter').count()) === 1, 'Canvas shows the chapter/ folder badge');
+  await card('chapter').dblclick();
+  await win.waitForTimeout(700);
+  assert(
+    (await card('chapter/sec.md').count()) === 1,
+    'Double-click scopes INTO the folder — its file badge is shown',
+  );
+  assert((await card('note-a.md').count()) === 0, 'Root-level badges are hidden inside the scope');
+  await win.locator('button', { hasText: '/chapter' }).first().click(); // "← /chapter" exit
+  await win.waitForTimeout(500);
+  await card('note-a.md').waitFor({ timeout: 4000 });
+  assert(
+    (await card('note-a.md').count()) === 1,
+    'Exiting the folder scope restores the root canvas',
+  );
+});
+
 await step('[6] Double-click a badge → editor opens in the right panel', async () => {
   await card('note-a.md').dblclick();
   await win.waitForTimeout(800);
@@ -310,6 +331,29 @@ await step('[7] Edit Markdown → auto-saves to disk', async () => {
   const onDisk = readFileSync(join(WORKSPACE_DIR, 'note-a.md'), 'utf-8');
   assert(onDisk.includes('AUTOSAVE-PROBE-XYZ'), 'Typed text auto-saved to note-a.md on disk');
 });
+
+await step(
+  '[7-ext] External edit on disk → the open (clean) editor adopts it (file = truth)',
+  async () => {
+    // note-a.md is open + clean (autosaved above). An agent/Finder edit to the file
+    // must be ADOPTED by the editor, not silently lost.
+    writeFileSync(join(WORKSPACE_DIR, 'note-a.md'), '# Note A\n\nEXTERNALLY-EDITED-XYZ\n');
+    let adopted = false;
+    for (let i = 0; i < 20; i++) {
+      const txt = await win
+        .locator('[data-editor-surface="panel"] .bn-editor')
+        .first()
+        .innerText()
+        .catch(() => '');
+      if (txt.includes('EXTERNALLY-EDITED-XYZ')) {
+        adopted = true;
+        break;
+      }
+      await win.waitForTimeout(300);
+    }
+    assert(adopted, 'Editor adopted the external on-disk edit');
+  },
+);
 
 await step('[7-img] Image badge opens the image viewer', async () => {
   await card('icon.png').dblclick();
